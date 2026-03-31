@@ -1,0 +1,94 @@
+// This is your Prisma schema file.
+// Learn more: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Plaid Items (Connected Institutions) ─────────────────────────────────────
+
+model PlaidItem {
+  id              String    @id @default(cuid())
+  accessToken     String    @unique
+  itemId          String    @unique
+  institutionId   String?
+  institutionName String?
+  cursor          String?   // Plaid transaction sync cursor
+  lastSyncedAt    DateTime?
+  accounts        Account[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@map("plaid_items")
+}
+
+// ─── Bank Accounts ────────────────────────────────────────────────────────────
+
+model Account {
+  id               String    @id @default(cuid())
+  plaidId          String    @unique
+  name             String
+  officialName     String?
+  type             String    // depository, credit, loan, investment
+  subtype          String?   // checking, savings, credit card, etc.
+  mask             String?   // last 4 digits
+  currentBalance   Float?
+  availableBalance Float?
+  limit            Float?    // for credit cards
+  isoCurrencyCode  String?   @default("USD")
+
+  plaidItem   PlaidItem @relation(fields: [plaidItemId], references: [id], onDelete: Cascade)
+  plaidItemId String
+
+  transactions Transaction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("accounts")
+}
+
+// ─── Transactions ─────────────────────────────────────────────────────────────
+
+model Transaction {
+  id              String   @id @default(cuid())
+  plaidId         String   @unique
+  amount          Float    // positive = debit/expense, negative = credit/refund
+  isoCurrencyCode String?  @default("USD")
+  date            DateTime
+  name            String
+  merchantName    String?
+  category        String?  // Primary Plaid category
+  subCategory     String?  // Plaid sub-category
+  pending         Boolean  @default(false)
+  logoUrl         String?
+  paymentChannel  String?  // online, in store, other
+
+  account   Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  accountId String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([date])
+  @@index([accountId])
+  @@index([category])
+  @@map("transactions")
+}
+
+// ─── App Settings ─────────────────────────────────────────────────────────────
+
+model Settings {
+  id               String   @id @default("singleton")
+  reportRecipients String[] // e.g. ["you@example.com", "wife@example.com"]
+  reportFrequency  String   @default("weekly")   // weekly | monthly
+  monthlyBudget    Float?   // optional overall budget cap
+  updatedAt        DateTime @updatedAt
+
+  @@map("settings")
+}
